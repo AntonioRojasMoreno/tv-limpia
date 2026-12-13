@@ -63,54 +63,8 @@ function formatTime(seconds) {
   return (h ? h + ':' + two(m) : m) + ':' + two(s % 60);
 }
 
-// Algunos reproductores ponen un anuncio en el mismo <video>: lo corto no cuenta como episodio.
-var MIN_EPISODE = 120;
-
-// Minuto en el que retomar: ni el principio ni los créditos finales.
-function resumeAt(saved, duration) {
-  if (!(saved > 30)) return 0;
-  if (isFinite(duration) && duration - saved < 90) return 0;
-  return saved;
-}
-
-// Qué guardar mientras se ve: el minuto, 0 para olvidarlo (créditos) o null para no tocar lo guardado.
-function positionToSave(time, duration) {
-  if (!(duration >= MIN_EPISODE) || !(time > 30)) return null;
-  return resumeAt(time, duration);
-}
-
-function isEpisodeUrl(url) {
-  return /^https:\/\/(www\.)?animeflv\.at\/ver\/[^?#]+-\d+\/?$/.test(url || '');
-}
-
-// Lo leído del almacén puede estar corrupto o venir de un enlace ajeno: solo episodios de la web.
-function cleanRecent(list) {
-  if (!Array.isArray(list)) return [];
-  return list.filter(function (e) { return e && isEpisodeUrl(e.url); }).map(function (e) {
-    return {
-      anime: e.anime, number: e.number, url: e.url, next: isEpisodeUrl(e.next) ? e.next : '',
-      title: e.title, image: e.image, when: e.when
-    };
-  });
-}
-
-// '.../ver/naruto-12/' -> {anime: 'naruto', number: 12}
-function parseEpisode(url) {
-  var m = /\/ver\/(.+)-(\d+)\/?(?:[?#].*)?$/.exec(url || '');
-  return m ? { anime: m[1], number: Number(m[2]) } : null;
-}
-
-// Lista de "Seguir viendo": una entrada por serie, la más reciente delante.
-function addRecent(list, entry, max) {
-  return [entry].concat(list.filter(function (e) { return e && e.anime !== entry.anime; })).slice(0, max);
-}
-
 if (typeof module !== 'undefined') {
-  module.exports = {
-    pageKind: pageKind, buildCsp: buildCsp, pickNext: pickNext, formatTime: formatTime,
-    resumeAt: resumeAt, parseEpisode: parseEpisode, addRecent: addRecent,
-    positionToSave: positionToSave, cleanRecent: cleanRecent, MIN_EPISODE: MIN_EPISODE
-  };
+  module.exports = { pageKind: pageKind, buildCsp: buildCsp, pickNext: pickNext, formatTime: formatTime };
 }
 
 // Anti-anuncios. Debe ejecutarse antes que los scripts de la página.
@@ -184,23 +138,6 @@ function defuseDebuggerTraps() {
   }).observe(document, { childList: true, subtree: true });
 }
 
-// Lo que se recuerda entre visitas. Cada dominio tiene su propio almacén: el minuto lo guarda el
-// reproductor (por vídeo) y la web guarda qué episodios se han abierto.
-function load(key, fallback) {
-  try {
-    var value = JSON.parse(window.localStorage.getItem(key));
-    return value === null ? fallback : value;
-  } catch (e) {
-    return fallback;
-  }
-}
-
-function save(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (e) { /* sin sitio o almacén bloqueado: se sigue sin recordar */ }
-}
-
 // Mando a distancia: mover el foco con las flechas (el navegador de la tele no lo hace solo).
 var KEY = {
   LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27,
@@ -225,38 +162,6 @@ function focusEl(el) {
   }
 }
 
-// Marco sobre el elemento seleccionado.
-function drawRing() {
-  var el = document.activeElement;
-  var ring = document.getElementById('tv-ring');
-  if (!el || el === document.body || el === document.documentElement) {
-    if (ring) ring.style.display = 'none';
-    return;
-  }
-  if (!ring) {
-    if (!document.body) return;
-    ring = document.createElement('div');
-    ring.id = 'tv-ring';
-    document.body.appendChild(ring);
-  }
-  var r = el.getBoundingClientRect();
-  ring.style.cssText = 'display:block;left:' + (r.left - 6) + 'px;top:' + (r.top - 6) + 'px;width:' +
-    (r.width + 12) + 'px;height:' + (r.height + 12) + 'px';
-}
-
-function followFocus() {
-  // En el turno siguiente: durante focusout todavía no hay nuevo elemento activo.
-  var later = function () { setTimeout(drawRing, 0); };
-  document.addEventListener('focusin', later, true);
-  document.addEventListener('focusout', later, true);
-  window.addEventListener('scroll', drawRing, true);
-  window.addEventListener('resize', drawRing);
-  window.addEventListener('load', later);
-  // Las imágenes que cargan y el texto que aparece mueven lo seleccionado sin avisar.
-  setInterval(drawRing, 500);
-  later();
-}
-
 function moveFocus(dir) {
   var all = Array.prototype.filter.call(document.querySelectorAll(FOCUSABLE), isShown);
   var active = document.activeElement;
@@ -276,11 +181,6 @@ function moveFocus(dir) {
 function onSiteKey(e) {
   var active = document.activeElement;
   var typing = active && active.tagName === 'INPUT';
-  // Cualquier tecla detiene la cuenta atrás; Atrás no hace nada más.
-  if (cancelAutoPlay) {
-    cancelAutoPlay();
-    if (e.keyCode === KEY.BACK) return e.preventDefault();
-  }
   if (e.keyCode === KEY.BACK) {
     e.preventDefault();
     if (typing) active.blur();
@@ -311,23 +211,11 @@ function onSiteKey(e) {
 
 // animeflv.at: limpiar, hacer legible desde el sofá y abrir el vídeo sin iframe.
 var SITE_CSS = [
-  // El contorno del navegador no se ve en las tarjetas (enlaces en línea con bloques dentro):
-  // el marco lo dibuja #tv-ring sobre lo seleccionado.
-  '*:focus{outline:none !important}',
-  '#tv-ring{position:fixed;display:none;pointer-events:none;border:5px solid #ffb300;border-radius:10px;box-sizing:border-box;box-shadow:0 0 0 2px #000,0 0 18px 4px rgba(255,179,0,.7);z-index:2147483647}',
+  '*:focus{outline:5px solid #ffb300 !important;outline-offset:2px !important}',
   'iframe,ins,.adsbygoogle,.twtch-bx,#twitch-chat-embed,#disqus_thread,a[href*="mega.nz"],a[href*="transfer.it"],.fa-download{display:none !important}',
-  // El hueco 16:9 del vídeo que ya no hace falta.
-  '.tv-box{padding:0 !important;height:auto !important;min-height:0 !important}',
-  '.tv-box:before,.tv-box:after{display:none !important}',
   '#tv-play{display:flex;flex-wrap:wrap;justify-content:center;padding:40px 10px;background:#111}',
   '#tv-play button{margin:10px;padding:22px 34px;font-size:24px;color:#fff;background:#24282d;border:0;border-radius:8px;cursor:pointer}',
-  '#tv-play button[data-tv-first]{background:#0093b8;font-weight:bold}',
-  '#tv-recent{margin:0 0 24px}',
-  '#tv-recent h2{font-size:26px;color:#24282d;margin:0 0 12px}',
-  '#tv-recent div{display:flex;flex-wrap:wrap}',
-  '#tv-recent a{display:block;width:220px;margin:0 16px 16px 0;padding:8px;background:#24282d;border-radius:8px;color:#fff;font-size:18px}',
-  '#tv-recent img{display:block;width:100%;height:124px;object-fit:cover;border-radius:6px;margin-bottom:8px}',
-  '#tv-count{width:100%;text-align:center;font-size:26px;color:#fff;padding:0 0 20px}'
+  '#tv-play button[data-tv-first]{background:#0093b8;font-weight:bold}'
 ].join('\n');
 
 // Byse solo funciona dentro de su iframe original y no llega a arrancar: no se ofrece (ADR 0003).
@@ -352,132 +240,19 @@ function buildPlayPanel(box, servers) {
     button.textContent = (i === 0 ? '▶ Reproducir · ' : '') + (server.title || server.server);
     button.setAttribute('data-tv', ''); // OK lo pulsa nuestro código, no el navegador de la tele
     if (i === 0) button.setAttribute('data-tv-first', '');
-    button.setAttribute('data-server', server.server);
-    button.addEventListener('click', function () {
-      rememberEpisode(server.server);
-      window.location.href = server.code;
-    });
+    button.addEventListener('click', function () { window.location.href = server.code; });
     panel.appendChild(button);
   });
-  box.parentNode.className += ' tv-box';
+  // El contenedor reserva alto de vídeo (16:9) que ya no hace falta.
+  box.parentNode.style.cssText = 'padding:0;height:auto';
   box.parentNode.replaceChild(panel, box);
   focusEl(panel.firstChild);
-}
-
-function meta(property) {
-  var tag = document.querySelector('meta[property="' + property + '"]');
-  return tag ? tag.content : '';
-}
-
-function nextEpisodeUrl() {
-  var link = document.querySelector('a[rel=next][href*="/ver/"]');
-  return link ? link.href : '';
-}
-
-function rememberEpisode(server) {
-  var url = window.location.href.split('#')[0];
-  var episode = parseEpisode(url);
-  if (!episode) return;
-  var heading = document.querySelector('h1');
-  var entry = {
-    anime: episode.anime, number: episode.number, url: url, next: nextEpisodeUrl(),
-    title: (heading && heading.textContent.trim()) || episode.anime, image: meta('og:image'), when: Date.now()
-  };
-  save('tv-recent', addRecent(cleanRecent(load('tv-recent', [])), entry, 12));
-  save('tv-server', server);
-}
-
-// La web a veces no enlaza el siguiente episodio aunque exista: se prueba con el número.
-function findNext() {
-  var url = window.location.href.split('#')[0];
-  var episode = parseEpisode(url);
-  if (nextEpisodeUrl() || !episode || !window.fetch) return;
-  var guess = url.replace(/-\d+\/?$/, '-' + (episode.number + 1) + '/');
-  window.fetch(guess).then(function (response) {
-    if (!response.ok) return;
-    var link = document.createElement('a');
-    link.rel = 'next';
-    link.href = guess;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-  }).catch(function () {});
-}
-
-function showRecent() {
-  var list = cleanRecent(load('tv-recent', []));
-  var main = document.querySelector('main');
-  if (!list.length || !main || document.getElementById('tv-recent')) return;
-  var section = document.createElement('section');
-  section.id = 'tv-recent';
-  var heading = document.createElement('h2');
-  heading.textContent = 'Seguir viendo';
-  var row = document.createElement('div');
-  list.slice(0, 6).forEach(function (entry) {
-    var link = document.createElement('a');
-    link.href = entry.url;
-    if (entry.image) {
-      var image = document.createElement('img');
-      image.src = entry.image;
-      image.alt = '';
-      link.appendChild(image);
-    }
-    link.appendChild(document.createTextNode(entry.title + ' · Episodio ' + entry.number));
-    row.appendChild(link);
-  });
-  section.appendChild(heading);
-  section.appendChild(row);
-  main.insertBefore(section, main.firstChild);
-  if (row.firstChild) row.firstChild.setAttribute('data-tv-first', '');
-}
-
-// Vuelta del reproductor tras acabar: la portada salta al episodio siguiente.
-function goToNext() {
-  var last = cleanRecent(load('tv-recent', []))[0];
-  if (window.location.hash !== '#tv-next' || !last) return false;
-  if (!last.next || Date.now() - last.when > 6 * 3600 * 1000) {
-    window.history.replaceState(null, '', '/');
-    return false;
-  }
-  window.location.replace(last.next + '#tv-auto');
-  return true;
-}
-
-var cancelAutoPlay;
-function autoPlay(panel) {
-  if (window.location.hash !== '#tv-auto') return;
-  // Sin la marca, volver atrás a esta página no vuelve a arrancar el vídeo.
-  window.history.replaceState(null, '', window.location.pathname);
-  var server = load('tv-server', '');
-  var buttons = Array.prototype.slice.call(panel.querySelectorAll('button'));
-  var button = buttons.filter(function (b) { return b.getAttribute('data-server') === server; })[0] || buttons[0];
-  focusEl(button);
-  var note = document.createElement('div');
-  note.id = 'tv-count';
-  panel.appendChild(note);
-  var left = 8;
-  var tick = function () {
-    note.textContent = 'Siguiente episodio en ' + left + ' s · Atrás: cancelar';
-    if (left-- <= 0) {
-      cancelAutoPlay();
-      button.click();
-    }
-  };
-  var timer = setInterval(tick, 1000);
-  cancelAutoPlay = function () {
-    clearInterval(timer);
-    panel.removeChild(note);
-    cancelAutoPlay = null;
-  };
-  tick();
 }
 
 function startSite() {
   addStyle(SITE_CSS);
   document.addEventListener('keydown', onSiteKey, true);
-  followFocus();
   var ready = function () {
-    if (goToNext()) return;
-    if (window.location.pathname === '/') showRecent();
     var box = document.getElementById('video_box');
     var servers = episodeServers();
     if (box && servers.length) {
@@ -485,8 +260,6 @@ function startSite() {
       var tabs = box.parentNode.parentNode.querySelector('[role=presentation]');
       if (tabs && tabs.parentNode) tabs.parentNode.style.display = 'none';
       buildPlayPanel(box, servers);
-      findNext();
-      autoPlay(document.getElementById('tv-play'));
     }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
@@ -560,37 +333,6 @@ function tryPlay() {
   }
 }
 
-// VOE cambia de dominio pero conserva la ruta, que identifica el vídeo.
-function positionKey() {
-  return 'tv-pos:' + window.location.pathname;
-}
-
-function rememberPosition(video) {
-  var resumed = false;
-  setInterval(function () {
-    if (!(video.duration >= MIN_EPISODE)) return;
-    if (!resumed) {
-      resumed = true;
-      var at = resumeAt(load(positionKey(), 0), video.duration);
-      if (at > video.currentTime + 5) {
-        video.currentTime = at;
-        showHud('Sigues en ' + formatTime(at) + ' · ◀ retrocede');
-        return;
-      }
-    }
-    var at = positionToSave(video.currentTime, video.duration);
-    if (!video.paused && at !== null) save(positionKey(), at);
-  }, 3000);
-}
-
-// Al acabar, la portada sabe cuál es el siguiente episodio (el reproductor no).
-function onEnded(e) {
-  if (!(e.target.duration >= MIN_EPISODE)) return;
-  save(positionKey(), 0);
-  if (window !== window.top) return goBack();
-  window.location.replace('https://animeflv.at/#tv-next');
-}
-
 function seek(video, delta) {
   var end = isFinite(video.duration) ? video.duration : video.currentTime + delta;
   video.currentTime = Math.max(0, Math.min(end, video.currentTime + delta));
@@ -649,10 +391,8 @@ function startPlayer() {
     attempts++;
     if (video && !video.paused && video.currentTime > 0) {
       clearInterval(timer);
-      video.addEventListener('ended', onEnded);
+      video.addEventListener('ended', goBack);
       showHud('OK: pausa · ◀▶ 10 s · ▲▼ 85 s · Atrás: salir');
-      // rememberPosition(video) desactivado: en la tele la pantalla se quedaba en negro a los pocos
-      // segundos de empezar y es lo único nuevo que actúa entonces. Sin confirmar.
       return;
     }
     // El iframe se encarga del vídeo: aquí ya no queda nada que vigilar.
