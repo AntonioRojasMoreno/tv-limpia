@@ -187,6 +187,15 @@ function onSiteKey(e) {
     else window.history.back();
     return;
   }
+  if (e.keyCode === KEY.PLAY || e.keyCode === KEY.PLAYPAUSE) {
+    // ▶ del mando en un episodio: el servidor elegido o, si no, el primero.
+    var play = document.querySelector('#tv-play button:focus') || document.querySelector('#tv-play button');
+    if (play) {
+      e.preventDefault();
+      play.click();
+    }
+    return;
+  }
   var dir = ARROWS[e.keyCode];
   if (dir) {
     // Dentro de un campo con texto, izquierda/derecha mueven el cursor.
@@ -226,6 +235,7 @@ function buildPlayPanel(box, servers) {
     var button = document.createElement('button');
     button.type = 'button';
     button.textContent = (i === 0 ? '▶ Reproducir · ' : '') + (server.title || server.server);
+    button.setAttribute('data-tv', ''); // OK lo pulsa nuestro código, no el navegador de la tele
     if (i === 0) button.setAttribute('data-tv-first', '');
     button.addEventListener('click', function () { window.location.href = server.code; });
     panel.appendChild(button);
