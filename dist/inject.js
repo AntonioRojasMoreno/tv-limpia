@@ -651,7 +651,8 @@ function startPlayer() {
       clearInterval(timer);
       video.addEventListener('ended', onEnded);
       showHud('OK: pausa · ◀▶ 10 s · ▲▼ 85 s · Atrás: salir');
-      rememberPosition(video);
+      // rememberPosition(video) desactivado: en la tele la pantalla se quedaba en negro a los pocos
+      // segundos de empezar y es lo único nuevo que actúa entonces. Sin confirmar.
       return;
     }
     // El iframe se encarga del vídeo: aquí ya no queda nada que vigilar.
