@@ -225,7 +225,10 @@ var UNSUPPORTED = /byse/i;
 function episodeServers() {
   var list = window.videos;
   if (!list || !list.length) return [];
-  return list.filter(function (v) { return v && /^https:\/\//.test(v.code || '') && !UNSUPPORTED.test(v.server || ''); });
+  var ok = list.filter(function (v) { return v && /^https:\/\//.test(v.code || '') && !UNSUPPORTED.test(v.server || ''); });
+  // VOE el último: su trampa `debugger` puede congelar la tele si el módulo llega tarde (ADR 0004).
+  var isVoe = function (v) { return /voe/i.test(v.server || ''); };
+  return ok.filter(function (v) { return !isVoe(v); }).concat(ok.filter(isVoe));
 }
 
 function buildPlayPanel(box, servers) {

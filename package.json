@@ -6,7 +6,6 @@
   "appName": "AnimeFLV TV",
   "websiteURL": "https://animeflv.at/",
   "main": "dist/inject.js",
-  "evaluateScriptOnDocumentStart": true,
   "keys": [
     "MediaPlayPause",
     "MediaPlay",
